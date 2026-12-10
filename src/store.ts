@@ -133,6 +133,9 @@ export interface Store {
   // 'applied' when a row was found (even if the guard kept the old status), 'pending' when the id is not known yet.
   applyStatus(tenantId: string, sentMessageId: string, update: StatusUpdate, now: Date): Promise<'applied' | 'pending'>;
   setPrice(tenantId: string, sentMessageId: string, price: number): Promise<void>;
+  // Delivered messages whose price is still unknown, oldest first. Used by the price backfill.
+  // A message that reached 'read' counts too: it also passed through delivery and needs its price.
+  listUnpricedDelivered(limit: number, olderThan: Date): Promise<MessageRow[]>;
   listMessages(tenantId: string, query: { limit: number; cursor?: MessageCursor; status?: MessageStatus }): Promise<MessageRow[]>;
   recentMessages(tenantId: string, limit: number): Promise<MessageRow[]>;
   countMessagesSince(tenantId: string, sinceIso: string): Promise<number>;

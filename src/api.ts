@@ -6,6 +6,7 @@ import { clientAddress, HttpError, json, readJson, requestOrigin, sameOrigin, UN
 import { contactView, createMessages, E164, hasControlCharacter, parseDays } from './messages';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './passwords';
 import { createPlatformSetupService, webhookUrlFor } from './platform';
+import { createPriceBackfill } from './price-backfill';
 import { createReadinessService } from './readiness';
 import { createSessionCodec } from './sessions';
 import { createLimiter } from './limits';
@@ -67,7 +68,7 @@ export function createApi(deps: ApiDeps): Api {
   const messages = createMessages({ store, sent, templates, config, now, random: deps.random, afterSenderFailure });
   const tenants = createTenants({ store, sent, readiness, messages, config, now, random: deps.random });
   reevaluate = tenants.reevaluate;
-  const webhook = createWebhook({ store, sent, config, now, afterSenderFailure });
+  const webhook = createWebhook({ store, sent, config, now, afterSenderFailure, backfill: createPriceBackfill({ store, sent, now }) });
 
   const operatorByAddress = createLimiter(LOGIN_FAILURES, LOGIN_WINDOW_MS, now);
   const operatorOverall = createLimiter(LOGIN_FAILURES, LOGIN_WINDOW_MS, now);

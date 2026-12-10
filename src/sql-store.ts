@@ -495,6 +495,14 @@ export class SqlStore implements Store {
     await this.backend.run('UPDATE messages SET price = ? WHERE tenant_id = ? AND sent_message_id = ?', [price, tenantId, sentMessageId]);
   }
 
+  async listUnpricedDelivered(limit: number, olderThan: Date) {
+    const rows = await this.backend.query<MessageDb>(
+      "SELECT * FROM messages WHERE status IN ('delivered', 'read') AND price IS NULL AND updated_at < ? ORDER BY updated_at ASC LIMIT ?",
+      [olderThan.toISOString(), limit],
+    );
+    return rows.map(toMessage);
+  }
+
   async listMessages(tenantId: string, query: { limit: number; cursor?: MessageCursor; status?: MessageStatus }) {
     const where = ['tenant_id = ?'];
     const params: unknown[] = [tenantId];

@@ -41,10 +41,12 @@ export interface WebhookDeps {
   now: () => number;
   // Called after a message of a tenant failed for lack of a working sender.
   afterSenderFailure?: (tenantId: string) => Promise<void>;
+  // Retries price reads for delivered messages that still have none.
+  backfill?: () => Promise<void>;
 }
 
 export function createWebhook(deps: WebhookDeps): (req: Request) => Promise<Response> {
-  const { store, sent, config, now, afterSenderFailure } = deps;
+  const { store, sent, config, now, afterSenderFailure, backfill } = deps;
   let prunedAt = 0;
 
   async function pruneOccasionally() {
@@ -121,6 +123,7 @@ export function createWebhook(deps: WebhookDeps): (req: Request) => Promise<Resp
     try {
       const response = await process(raw, eventId, event);
       await pruneOccasionally();
+      await backfill?.().catch((err) => console.error(`Price backfill failed: ${errorMessage(err)}`));
       return response;
     } catch (err) {
       await store.releaseEvent(eventId).catch((releaseErr) => console.error(`Could not release event ${eventId}: ${errorMessage(releaseErr)}`));
