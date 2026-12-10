@@ -34,6 +34,17 @@ interface MessagePayload {
 
 const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
 
+// Postgres text columns refuse NUL characters, so every payload string is stripped of them before
+// anything is stored. One odd webhook value must not turn into a permanent 500 retry loop.
+function stripNul(value: unknown): unknown {
+  if (typeof value === 'string') return value.includes('\0') ? value.replaceAll('\0', '') : value;
+  if (Array.isArray(value)) return value.map(stripNul);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, stripNul(item)]));
+  }
+  return value;
+}
+
 export interface WebhookDeps {
   store: Store;
   sent: Sent;
@@ -111,7 +122,7 @@ export function createWebhook(deps: WebhookDeps): (req: Request) => Promise<Resp
     try {
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
-      event = parsed;
+      event = stripNul(parsed) as { field?: unknown; event?: unknown; payload?: MessagePayload | null };
     } catch {
       return json({ error: 'The webhook body is not valid JSON.' }, 400);
     }

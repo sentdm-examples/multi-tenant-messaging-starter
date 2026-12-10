@@ -99,6 +99,20 @@ describe('applying status events', () => {
     assert.match(page.body.items[0].fix, /not registered on this channel/);
   });
 
+  test('a NUL byte in a payload string is stripped before it is stored', async () => {
+    const h = await createHarness();
+    const tenant = await h.tenant();
+    const { view, sentId } = await sendOne(h, tenant);
+    const res = await h.webhook(h.statusEvent(tenant.profileId, sentId, 'failed', { reason_code: 'DELIVERY_007', reason: 'bad\0reason', channel: 'sm\0s' }));
+    assert.equal(res.status, 200);
+    const row = await h.store.getMessage(tenant.id, view.id);
+    assert.equal(row?.status, 'failed');
+    assert.equal(row?.reason, 'badreason');
+    assert.equal(row?.channel, 'sms');
+    const rows = await rawRows<{ reason: string | null; channel: string | null }>(h.store, 'SELECT reason, channel FROM messages');
+    assert.ok(rows.every((r) => !r.reason?.includes('\0') && !r.channel?.includes('\0')));
+  });
+
   test('a duplicate event id is answered with duplicate:true and applied once', async () => {
     const h = await createHarness();
     const tenant = await h.tenant();
