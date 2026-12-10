@@ -51,6 +51,7 @@ describe(`store (${POSTGRES_URL ? 'postgres' : 'sqlite'})`, () => {
         profileId: null,
         status: 'provisioning',
         failureReason: null,
+        readySince: null,
         inheritCompliance: false,
         usNumber: false,
         profileOrigin: 'created',
@@ -153,16 +154,18 @@ describe(`store (${POSTGRES_URL ? 'postgres' : 'sqlite'})`, () => {
       assert.equal((await store.getTenant(b.id))?.profileId, null);
     });
 
-    test('setTenantStatus stores the status and the failure reason', async () => {
+    test('setTenantStatus stores the status, the failure reason and the ready-since time', async () => {
       const t = await makeTenant();
-      await store.setTenantStatus(t.id, 'failed', 'Sent said no.', at(9));
+      await store.setTenantStatus(t.id, 'failed', 'Sent said no.', at(9), null);
       const failed = await store.getTenant(t.id);
       assert.equal(failed?.status, 'failed');
       assert.equal(failed?.failureReason, 'Sent said no.');
-      await store.setTenantStatus(t.id, 'ready', null, at(10));
+      assert.equal(failed?.readySince, null);
+      await store.setTenantStatus(t.id, 'ready', null, at(10), at(10).toISOString());
       const ready = await store.getTenant(t.id);
       assert.equal(ready?.status, 'ready');
       assert.equal(ready?.failureReason, null);
+      assert.equal(ready?.readySince, at(10).toISOString());
       assert.equal(ready?.updatedAt, at(10).toISOString());
     });
 

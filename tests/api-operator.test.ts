@@ -204,16 +204,40 @@ describe('refresh', () => {
     assert.equal((await operator.call('POST', '/api/operator/tenants/missing/refresh', {})).status, 404);
   });
 
-  test('a recent sender failure keeps a tenant in needs_attention after refresh', async () => {
+  test('a forced refresh recovers the tenant once the sender is fixed again', async () => {
     const h = await createHarness();
     const tenant = await h.tenant();
     const view = await h.sendText(tenant);
     const sentId = (await h.store.getMessage(tenant.id, view.id))?.sentMessageId as string;
+    h.clock.advance(1000);
     await h.webhook(h.statusEvent(tenant.profileId, sentId, 'failed', { reason_code: 'DELIVERY_003', reason: 'No sender' }));
+    assert.equal((await h.store.getTenant(tenant.id))?.status, 'needs_attention');
+    // The sender is fixed again: a forced refresh passes and the old failure no longer counts.
     const operator = await h.signInOperator();
     const res = await operator.call('POST', `/api/operator/tenants/${tenant.id}/refresh`, {});
-    assert.equal(res.body.tenant.status, 'needs_attention');
-    assert.match(res.body.tenant.statusDetail, /no working sender/);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.tenant.status, 'ready');
+    assert.equal((await h.store.getTenant(tenant.id))?.status, 'ready');
+  });
+
+  test('a delivered message loses its failure reason and stops flagging the tenant', async () => {
+    const h = await createHarness();
+    const tenant = await h.tenant();
+    const view = await h.sendText(tenant);
+    const sentId = (await h.store.getMessage(tenant.id, view.id))?.sentMessageId as string;
+    h.clock.advance(1000);
+    await h.webhook(h.statusEvent(tenant.profileId, sentId, 'failed', { reason_code: 'DELIVERY_003', reason: 'No sender' }));
+    assert.equal((await h.store.getTenant(tenant.id))?.status, 'needs_attention');
+    // The same message is delivered afterwards: the failure reason is gone from the row.
+    await h.webhook(h.statusEvent(tenant.profileId, sentId, 'delivered'));
+    const row = await h.store.getMessage(tenant.id, view.id);
+    assert.equal(row?.status, 'delivered');
+    assert.equal(row?.reasonCode, null);
+    assert.equal(row?.reason, null);
+    // A passing refresh finds no failed message in the window and the tenant is ready again.
+    const operator = await h.signInOperator();
+    const res = await operator.call('POST', `/api/operator/tenants/${tenant.id}/refresh`, {});
+    assert.equal(res.body.tenant.status, 'ready');
   });
 });
 

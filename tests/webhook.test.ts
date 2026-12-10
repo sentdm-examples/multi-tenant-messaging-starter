@@ -170,6 +170,7 @@ describe('applying status events', () => {
     const h = await createHarness();
     const tenant = await h.tenant();
     const { sentId } = await sendOne(h, tenant);
+    h.clock.advance(1000);
     await h.webhook(h.statusEvent(tenant.profileId, sentId, 'failed', { reason_code: 'DELIVERY_003', reason: 'No sender' }));
     assert.equal((await h.store.getTenant(tenant.id))?.status, 'needs_attention');
     const me = await tenant.call('GET', '/api/tenant/me');

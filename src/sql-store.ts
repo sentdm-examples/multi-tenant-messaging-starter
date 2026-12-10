@@ -44,8 +44,10 @@ export const UNATTRIBUTED_BODY_CHARS = 20_000;
 export const US_NUMBER_COLUMN = { table: 'tenants', name: 'us_number', definition: 'INTEGER NOT NULL DEFAULT 0' } as const;
 // Whether the app created the tenant's Sent profile or linked one that already existed. An old row was created by the app.
 export const PROFILE_ORIGIN_COLUMN = { table: 'tenants', name: 'profile_origin', definition: "TEXT NOT NULL DEFAULT 'created'" } as const;
+// The time of the last readiness check that passed. Null until the first successful check.
+export const READY_SINCE_COLUMN = { table: 'tenants', name: 'ready_since', definition: 'TEXT' } as const;
 
-export const COLUMN_UPGRADES = [US_NUMBER_COLUMN, PROFILE_ORIGIN_COLUMN] as const;
+export const COLUMN_UPGRADES = [US_NUMBER_COLUMN, PROFILE_ORIGIN_COLUMN, READY_SINCE_COLUMN] as const;
 
 export const postgresUpgrades = (): string[] =>
   COLUMN_UPGRADES.map(({ table, name, definition }) => `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${name} ${definition}`);
@@ -66,6 +68,7 @@ export function schemaStatements(dialect: Dialect): string[] {
       profile_id TEXT UNIQUE,
       status TEXT NOT NULL,
       failure_reason TEXT,
+      ready_since TEXT,
       inherit_compliance INTEGER NOT NULL,
       us_number INTEGER NOT NULL DEFAULT 0,
       profile_origin TEXT NOT NULL DEFAULT 'created',
@@ -138,6 +141,7 @@ interface TenantDb {
   profile_id: string | null;
   status: TenantStatus;
   failure_reason: string | null;
+  ready_since: string | null;
   inherit_compliance: number;
   us_number: number;
   profile_origin: string;
@@ -193,6 +197,7 @@ const toTenant = (r: TenantDb): TenantRow => ({
   profileId: r.profile_id,
   status: r.status,
   failureReason: r.failure_reason,
+  readySince: r.ready_since,
   inheritCompliance: Number(r.inherit_compliance) === 1,
   usNumber: Number(r.us_number) === 1,
   // Anything but the word created reads as linked. A value nobody recognizes must never lead to a delete at Sent.
@@ -324,8 +329,8 @@ export class SqlStore implements Store {
     await this.backend.run('UPDATE tenants SET profile_id = ?, updated_at = ? WHERE id = ?', [profileId, now.toISOString(), id]);
   }
 
-  async setTenantStatus(id: string, status: TenantStatus, failureReason: string | null, now: Date) {
-    await this.backend.run('UPDATE tenants SET status = ?, failure_reason = ?, updated_at = ? WHERE id = ?', [status, failureReason, now.toISOString(), id]);
+  async setTenantStatus(id: string, status: TenantStatus, failureReason: string | null, now: Date, readySince: string | null) {
+    await this.backend.run('UPDATE tenants SET status = ?, failure_reason = ?, ready_since = ?, updated_at = ? WHERE id = ?', [status, failureReason, readySince, now.toISOString(), id]);
   }
 
   async nextCreateAttempt(id: string) {
@@ -441,10 +446,16 @@ export class SqlStore implements Store {
   }
 
   private applyUpdate(db: Db, tenantId: string, sentMessageId: string, update: StatusUpdate, at: string) {
+    // A delivered or read message has succeeded, so it keeps no failure reason. Anything else keeps an old reason
+    // when the incoming one is null (a delivery attempt can be followed by a fallback failure).
+    const final = update.status === 'delivered' || update.status === 'read';
     return db.run(
-      `UPDATE messages SET status = ?, channel = COALESCE(?, channel), reason_code = COALESCE(?, reason_code), reason = COALESCE(?, reason), updated_at = ?
+      `UPDATE messages SET status = ?, channel = COALESCE(?, channel),
+         reason_code = ${final ? 'NULL' : 'COALESCE(?, reason_code)'}, reason = ${final ? 'NULL' : 'COALESCE(?, reason)'}, updated_at = ?
        WHERE tenant_id = ? AND sent_message_id = ?${statusGuard(update.status)}`,
-      [update.status, update.channel ?? null, update.reasonCode ?? null, update.reason ?? null, at, tenantId, sentMessageId],
+      final
+        ? [update.status, update.channel ?? null, at, tenantId, sentMessageId]
+        : [update.status, update.channel ?? null, update.reasonCode ?? null, update.reason ?? null, at, tenantId, sentMessageId],
     );
   }
 

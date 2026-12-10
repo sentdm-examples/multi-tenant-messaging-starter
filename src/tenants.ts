@@ -82,13 +82,22 @@ export interface StatusResult {
 }
 
 // The status of a tenant that has a Sent profile, from its readiness and its latest messages.
-export function computeStatus(readiness: Readiness | null, recent: MessageRow[], homeCountry: string): StatusResult {
+// Failures only count while their message is still in a failed state and after the last readiness
+// check that passed, so a fixed sender followed by a refresh stops flagging old failures.
+export function computeStatus(readiness: Readiness | null, recent: MessageRow[], homeCountry: string, readySince: string | null): StatusResult {
   if (!readiness) return { status: 'provisioning', detail: null };
   if (!readiness.canSendHome) {
     const sender = readiness.items.find((item) => item.id === 'sender');
     return { status: 'needs_attention', detail: sender?.fix ?? sender?.detail ?? 'The profile cannot send yet. Open the readiness checklist.' };
   }
-  if (recent.some((m) => m.reasonCode && SENDER_FAILURE_CODES.includes(m.reasonCode))) {
+  const failed = recent.some(
+    (m) =>
+      (m.status === 'failed' || m.status === 'blocked' || m.status === 'filtered') &&
+      m.reasonCode &&
+      SENDER_FAILURE_CODES.includes(m.reasonCode) &&
+      (readySince === null || m.updatedAt > readySince),
+  );
+  if (failed) {
     return {
       status: 'needs_attention',
       detail: 'Recent texts failed because the profile has no working sender. Add or fix a sender, then refresh the readiness.',
@@ -176,20 +185,23 @@ export function createTenants(deps: TenantDeps): TenantService {
     return summaryOf(row, users[0]?.email ?? null, totals.get(row.id) ?? emptyTotals());
   }
 
-  async function writeStatus(row: TenantRow, result: StatusResult): Promise<TenantRow> {
+  async function writeStatus(row: TenantRow, result: StatusResult, readySince: string | null): Promise<TenantRow> {
     const stored = result.status === 'needs_attention' ? result.detail : null;
-    await store.setTenantStatus(row.id, result.status, stored, date());
-    return { ...row, status: result.status, failureReason: stored };
+    await store.setTenantStatus(row.id, result.status, stored, date(), readySince);
+    return { ...row, status: result.status, failureReason: stored, readySince };
   }
 
-  async function evaluate(row: TenantRow, value: Readiness | null): Promise<TenantRow> {
+  // freshCheck is true when the readiness was actually read again (not served from the cache). Only a fresh
+  // passing check forgives failures from before it: the cutoff for counting them moves to now.
+  async function evaluate(row: TenantRow, value: Readiness | null, freshCheck: boolean): Promise<TenantRow> {
     const recent = row.profileId ? await store.recentMessages(row.id, RECENT_FOR_STATUS) : [];
-    return writeStatus(row, computeStatus(value, recent, config.homeCountry));
+    const cutoff = freshCheck && value?.canSendHome ? date().toISOString() : row.readySince;
+    return writeStatus(row, computeStatus(value, recent, config.homeCountry, cutoff), value?.canSendHome ? cutoff : row.readySince);
   }
 
   async function markFailed(id: string, reason: string) {
     try {
-      await store.setTenantStatus(id, 'failed', reason, date());
+      await store.setTenantStatus(id, 'failed', reason, date(), null);
     } catch (err) {
       console.error(`Could not mark tenant ${id} as failed: ${errorMessage(err)}`);
     }
@@ -229,7 +241,7 @@ export function createTenants(deps: TenantDeps): TenantService {
     if (busy.has(id)) throw new ApiError(409, 'This tenant is already being set up.', { code: 'in_progress' });
     busy.add(id);
     try {
-      await store.setTenantStatus(id, 'provisioning', null, date());
+      await store.setTenantStatus(id, 'provisioning', null, date(), null);
       const attempt = await store.nextCreateAttempt(id);
 
       let created: CreatedProfile;
@@ -272,7 +284,7 @@ export function createTenants(deps: TenantDeps): TenantService {
       const saved = await load(id);
       if (!created.complete) return saved;
       try {
-        return await evaluate(saved, await readiness.get(saved, { force: true }));
+        return await evaluate(saved, await readiness.get(saved, { force: true }), true);
       } catch (err) {
         console.error(`The first readiness check for tenant ${id} failed: ${errorMessage(err)}`);
         return saved;
@@ -285,7 +297,7 @@ export function createTenants(deps: TenantDeps): TenantService {
   // A linked tenant already has its profile, so there is nothing to wait for: the first readiness check sets its status.
   async function firstCheck(row: TenantRow): Promise<TenantRow> {
     try {
-      return await evaluate(row, await readiness.get(row, { force: true }));
+      return await evaluate(row, await readiness.get(row, { force: true }), true);
     } catch (err) {
       console.error(`The first readiness check for tenant ${row.id} failed: ${errorMessage(err)}`);
       return row;
@@ -384,6 +396,7 @@ export function createTenants(deps: TenantDeps): TenantService {
       const row = await load(id);
       if (!row.profileId) throw new ApiError(409, 'This tenant has no Sent profile yet.', { code: 'no_profile' });
       let value: Readiness;
+      const fromCache = !options.force && readiness.cached(row) !== null;
       try {
         value = await readiness.get(row, options);
       } catch (err) {
@@ -394,7 +407,7 @@ export function createTenants(deps: TenantDeps): TenantService {
           fix: explained?.fix,
         });
       }
-      const updated = await evaluate(row, value);
+      const updated = await evaluate(row, value, !fromCache);
       return { tenant: await summarize(updated), readiness: value };
     },
 
@@ -442,7 +455,7 @@ export function createTenants(deps: TenantDeps): TenantService {
     async reevaluate(id) {
       const row = await store.getTenant(id);
       if (!row?.profileId || row.status === 'failed') return;
-      await evaluate(row, readiness.cached(row) ?? (await readiness.get(row)));
+      await evaluate(row, readiness.cached(row) ?? (await readiness.get(row)), false);
     },
   };
 }
