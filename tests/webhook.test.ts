@@ -327,15 +327,13 @@ describe('failures while processing', () => {
 });
 
 describe('header sets', () => {
-  test('the v1 x-webhook headers are verified and the event id comes from x-webhook-event-id', async () => {
+  test('the v1 x-webhook headers are verified and the event is applied', async () => {
     const h = await createHarness();
     const tenant = await h.tenant();
     const { view, sentId } = await sendOne(h, tenant);
     const res = await h.webhook(h.statusEvent(tenant.profileId, sentId, 'delivered'), { v1: true, id: 'event-1' });
     assert.deepEqual(res.body, { received: true });
     assert.equal(await statusOf(h, tenant, view.id), 'delivered');
-    const dup = await h.webhook(h.statusEvent(tenant.profileId, sentId, 'read'), { v1: true, id: 'event-1' });
-    assert.deepEqual(dup.body, { received: true, duplicate: true });
   });
 
   test('v1 events share one signed id but distinct event ids, so both are processed', async () => {
@@ -347,15 +345,39 @@ describe('header sets', () => {
     assert.equal(await statusOf(h, tenant, view.id), 'delivered');
   });
 
+  test('a replayed signed v1 request is a duplicate whatever its event id says', async () => {
+    const h = await createHarness();
+    const tenant = await h.tenant();
+    const { view, sentId } = await sendOne(h, tenant);
+    const raw = JSON.stringify(h.statusEvent(tenant.profileId, sentId, 'delivered'));
+    const first = await h.webhook(null, { v1: true, id: 'event-1', raw });
+    assert.deepEqual(first.body, { received: true });
+    // Same signed content, fresh event id: must be seen as the same delivery.
+    const replay = await h.webhook(null, { v1: true, id: 'event-2', raw });
+    assert.deepEqual(replay.body, { received: true, duplicate: true });
+    assert.equal(await statusOf(h, tenant, view.id), 'delivered');
+  });
+
+  test('a genuine second v1 event with another body is still processed', async () => {
+    const h = await createHarness();
+    const tenant = await h.tenant();
+    const { view, sentId } = await sendOne(h, tenant);
+    await h.webhook(h.statusEvent(tenant.profileId, sentId, 'sent'), { v1: true, id: 'event-1' });
+    await h.webhook(h.statusEvent(tenant.profileId, sentId, 'delivered'), { v1: true, id: 'event-1' });
+    assert.equal(await statusOf(h, tenant, view.id), 'delivered');
+  });
+
   test('a v1 request with a bad signature answers 401', async () => {
     const h = await createHarness();
     const res = await h.webhook({ field: 'message' }, { v1: true, signature: 'v1,AAAA' });
     assert.equal(res.status, 401);
   });
 
-  test('a v1 request without an event id answers 401', async () => {
+  test('a v1 request without an event id is still processed', async () => {
     const h = await createHarness();
-    const res = await h.webhook({ field: 'message' }, { v1: true, omit: ['x-webhook-event-id'] });
-    assert.equal(res.status, 401);
+    const tenant = await h.tenant();
+    const { sentId } = await sendOne(h, tenant);
+    const res = await h.webhook(h.statusEvent(tenant.profileId, sentId, 'delivered'), { v1: true, omit: ['x-webhook-event-id'] });
+    assert.equal(res.status, 200);
   });
 });
