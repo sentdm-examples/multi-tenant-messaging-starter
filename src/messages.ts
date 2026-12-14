@@ -263,7 +263,19 @@ export function createMessages(deps: MessageDeps): MessageService {
     try {
       const { messageId, body } = await sent.forProfile(profileId).send({ to: row.phone, ...content, idempotencyKey: `tenant-${tenant.id}-msg-${row.id}` });
       try {
-        return await store.setMessageSent(tenant.id, row.id, messageId, date(), 'template' in content && body ? body : undefined);
+        const saved = await store.setMessageSent(tenant.id, row.id, messageId, date(), 'template' in content && body ? body : undefined);
+        // A delivered event that arrived before the Sent id was known is applied by
+        // setMessageSent, and no price was read for it. Read it now so the usage
+        // price reflects the delivery without waiting for the backfill pass.
+        if (saved.status === 'delivered' && saved.price === null) {
+          try {
+            const { price } = await sent.forProfile(profileId).retrieveMessage(messageId);
+            if (price !== null) await store.setPrice(tenant.id, messageId, price);
+          } catch (err) {
+            console.error(`Could not read the price of message ${row.id}: ${errorMessage(err)}`);
+          }
+        }
+        return saved;
       } catch (err) {
         console.error(`Could not save the Sent id for message ${row.id}: ${errorMessage(err)}`);
         return row;
