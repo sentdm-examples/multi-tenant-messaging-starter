@@ -215,6 +215,21 @@ export function createTenants(deps: TenantDeps): TenantService {
     }
   }
 
+  // A single-profile read for linking. The picker list is capped at MAX_LISTED_PROFILES, so a profile
+  // beyond the cap must be looked up directly instead of scanning the list.
+  async function organizationProfile(id: string) {
+    try {
+      return await sent.organization.getProfile(id);
+    } catch (err) {
+      const explained = explainSentError(err);
+      if (!explained) console.error(`Reading the profile ${id} at Sent failed: ${errorMessage(err)}`);
+      throw new ApiError(explained?.status ?? 502, explained?.message ?? 'The profile could not be read from Sent. Try again in a moment.', {
+        code: explained?.code,
+        fix: explained?.fix,
+      });
+    }
+  }
+
   const alreadyLinked = () => new ApiError(409, 'That Sent profile is already linked to another tenant.', { code: 'profile_linked' });
 
   // The only place a tenant's Sent profile is deleted. A profile the app did not create belongs to someone else's setup,
@@ -300,7 +315,8 @@ export function createTenants(deps: TenantDeps): TenantService {
       const link = input.existingProfileId;
       if (link) {
         // Checked before the tenant is stored, so a wrong id leaves nothing behind. Nothing is created at Sent.
-        if (!(await organizationProfiles()).some((profile) => profile.id === link)) {
+        // One direct lookup, not the capped list: a real profile beyond the first 1000 listed profiles still links.
+        if (!(await organizationProfile(link))) {
           throw new ApiError(404, 'That Sent profile was not found in your organization.', { code: 'profile_not_found' });
         }
         if (await store.getTenantByProfile(link)) throw alreadyLinked();

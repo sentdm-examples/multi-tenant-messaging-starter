@@ -241,13 +241,25 @@ describe('POST /api/operator/tenants with existingProfileId', () => {
     assert.equal((await h.store.getTenantByProfile(OTHER)), undefined);
   });
 
-  test('Sent failing to list the profiles answers the explained error and stores no tenant', async () => {
+  test('Sent failing to read the profile answers the explained error and stores no tenant', async () => {
     const h = await withProfiles();
-    h.sent.failNext('listProfiles', sentError(429, 'RATE_001', 'Slow down'));
+    h.sent.failNext('getProfile', sentError(429, 'RATE_001', 'Slow down'));
     const res = await link(h, PROFILE);
     assert.equal(res.status, 429);
     assert.equal((await h.store.listTenants()).length, 0);
     assert.equal(h.sent.of('createProfile').length, 0);
+  });
+
+  test('linking reads the profile with one direct call, not the capped list', async () => {
+    const h = await createHarness();
+    // More profiles than the picker list would ever read, so a list scan could not see the target.
+    for (let n = 0; n <= 1000; n++) h.sent.seedProfile(`bulk-${n}`, `Bulk ${n}`);
+    h.sent.seedProfile(PROFILE, 'Cedar Hill Bakery', { status: 'ACTIVE', usSender: 'ACTIVE' });
+    const res = await link(h, PROFILE);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.tenant.profileId, PROFILE);
+    assert.equal(h.sent.of('getProfile').length, 1);
+    assert.equal(h.sent.of('listProfiles').length, 0);
   });
 
   for (const [field, value] of [
