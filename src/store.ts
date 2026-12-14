@@ -14,6 +14,8 @@ export interface TenantRow {
   profileId: string | null;
   status: TenantStatus;
   failureReason: string | null;
+  // The time of the last readiness check that passed (canSendHome). Failures older than this no longer count for the status.
+  readySince: string | null;
   inheritCompliance: boolean;
   usNumber: boolean;
   // 'created' when the app made the Sent profile, 'linked' when it was already there. A linked profile is never deleted at Sent.
@@ -105,7 +107,7 @@ export interface Store {
   getTenantByProfile(profileId: string): Promise<TenantRow | undefined>;
   listTenants(): Promise<TenantRow[]>;
   setTenantProfile(id: string, profileId: string, now: Date): Promise<void>;
-  setTenantStatus(id: string, status: TenantStatus, failureReason: string | null, now: Date): Promise<void>;
+  setTenantStatus(id: string, status: TenantStatus, failureReason: string | null, now: Date, readySince: string | null): Promise<void>;
   nextCreateAttempt(id: string): Promise<number>;
   deleteTenant(id: string): Promise<void>;
 

@@ -20,6 +20,7 @@ const tenantRow = (overrides: Partial<TenantRow> = {}): TenantRow => ({
   profileId: 'prof-1',
   status: 'provisioning',
   failureReason: null,
+  readySince: null,
   inheritCompliance: true,
   usNumber: false,
   profileOrigin: 'created',

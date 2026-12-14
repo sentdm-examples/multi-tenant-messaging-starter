@@ -305,6 +305,7 @@ describe('when Sent fails', () => {
     const tenant = await h.tenant();
     assert.equal((await h.store.getTenant(tenant.id))?.status, 'ready');
     h.sent.failSendTo(PHONE, sentError(400, 'DELIVERY_003', 'No sender'));
+    h.clock.advance(1000);
     await tenant.call('POST', '/api/tenant/messages', { phones: [PHONE], text: 'Hello' });
     assert.equal((await h.store.getTenant(tenant.id))?.status, 'needs_attention');
   });
