@@ -34,6 +34,7 @@ Use fictional US businesses and `+1555010xxxx` phone numbers in tests, docs and 
 
 - Make one change per pull request.
 - Explain why the change is needed, not only what it does.
+- Do not write a `whsec_` signing secret as one literal, even a fake one: secret scanning flags it. Build it at run time with `fakeWhsec` from `tests/fake-secret.ts`. `tests/secret-literals.test.ts` fails if a tracked file holds one.
 - Keep the existing style: strict TypeScript, no comments unless they are needed, and plain wording in docs and UI text.
 
 ## Reporting security issues
