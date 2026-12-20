@@ -154,19 +154,6 @@ export function createMessages(deps: MessageDeps): MessageService {
   const { store, sent, templates, config, now, afterSenderFailure } = deps;
   const newId = deps.random ?? randomUUID;
   const date = () => new Date(now());
-  // One send at a time per tenant for the check and the inserts, so the hourly limit holds under concurrency.
-  const locks = new Map<string, Promise<unknown>>();
-
-  async function serialized<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
-    const previous = locks.get(tenantId) ?? Promise.resolve();
-    const run = previous.catch(() => undefined).then(work);
-    locks.set(tenantId, run);
-    try {
-      return await run;
-    } finally {
-      if (locks.get(tenantId) === run) locks.delete(tenantId);
-    }
-  }
 
   async function views(tenantId: string, rows: MessageRow[]): Promise<MessageView[]> {
     const ids = [...new Set(rows.flatMap((row) => (row.contactId ? [row.contactId] : [])))];
@@ -203,20 +190,15 @@ export function createMessages(deps: MessageDeps): MessageService {
   }
 
   async function reserve(tenant: TenantRow, recipients: { phone: string; contactId: string | null }[], text: string): Promise<MessageRow[]> {
-    return serialized(tenant.id, async () => {
-      const used = await store.countMessagesSince(tenant.id, new Date(now() - HOUR_MS).toISOString());
-      if (used + recipients.length > config.sendsPerHourPerTenant) {
-        throw new ApiError(429, `This account can send ${config.sendsPerHourPerTenant} messages per hour. ${used} were sent in the last hour and this request has ${recipients.length}.`, {
-          code: 'rate_limited',
-          fix: 'Send fewer messages now, or wait until earlier messages leave the one hour window.',
-        });
-      }
-      const rows: MessageRow[] = [];
-      for (const { phone, contactId } of recipients) {
-        rows.push(await store.createMessage({ id: newId(), tenantId: tenant.id, contactId, phone, body: text }, date()));
-      }
-      return rows;
-    });
+    const inputs = recipients.map(({ phone, contactId }) => ({ id: newId(), tenantId: tenant.id, contactId, phone, body: text }));
+    const result = await store.reserveMessages(tenant.id, new Date(now() - HOUR_MS).toISOString(), config.sendsPerHourPerTenant, inputs, date());
+    if ('used' in result) {
+      throw new ApiError(429, `This account can send ${config.sendsPerHourPerTenant} messages per hour. ${result.used} were sent in the last hour and this request has ${recipients.length}.`, {
+        code: 'rate_limited',
+        fix: 'Send fewer messages now, or wait until earlier messages leave the one hour window.',
+      });
+    }
+    return result.rows;
   }
 
   // What a send says: free text, or a template with its values. Everything is checked before anything is stored.

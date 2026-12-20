@@ -118,7 +118,7 @@ CI runs the typecheck, Biome, the prose check, the tests on SQLite and on Postgr
 
 ## What this starter does not cover
 
-- Rate limits are per process and held in memory. With several instances each one counts on its own, and an attacker gets the limit once per instance. A shared store such as Redis or the database would fix this.
+- Sign in rate limits are per process and held in memory. With several instances each one counts on its own, and an attacker gets the limit once per instance. A shared store such as Redis or the database would fix this.
 - No two factor authentication for the operator or tenant users, no password reset by email, no sign in alerts. The operator resets an owner password by hand from the tenant page.
 - The operator console has one shared password and no audit trail.
 - Sessions cannot be revoked one by one and signing out is not server side revocation, as described above.

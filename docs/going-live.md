@@ -100,7 +100,7 @@ For a dry run without a Sent account, use the mock and the seed data in [feature
 - Use Postgres in production. Set `DATABASE_URL` (`POSTGRES_URL` also works). A remote database that requires TLS needs `?sslmode=require` in the URL. The app verifies the server certificate, and TLS follows the connection string. SQLite suits a single instance with a persistent disk. On Vercel a Postgres `DATABASE_URL` is required and the app refuses to start without it.
 - Set `OPERATOR_PASSWORD` (12 or more characters) and a random `SESSION_SECRET` (`openssl rand -base64 48`). The app refuses the example values from `.env.example`.
 - Behind one reverse proxy, set `TRUST_PROXY=1` (the Render blueprint already does). Without it the client address is unknown and the per address sign in limit is skipped, so only the per email and operator limits apply. The value must be the real number of proxies, and each proxy must append to `X-Forwarded-For` and not pass the client's value through unchanged. See [security.md](security.md#sign-in-limits-and-the-lockout-trade-off).
-- Run one instance, or accept that the sign in limits and the readiness cache are per instance. The hourly send limit counts rows in the database, so it is shared, but the check runs one request at a time per process only.
+- The hourly send limit counts rows and inserts them in one transaction with a per tenant lock, so it holds across instances on Postgres. The sign in limits and the readiness cache are still per instance, so run one instance or accept those differences.
 - Set `PRIVACY_URL` and `TERMS_URL` if the platform has them, and `HOME_COUNTRY` to the market the tenants send to.
 
 ### Render
