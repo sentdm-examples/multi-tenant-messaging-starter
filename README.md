@@ -343,7 +343,7 @@ Sent validates each request and answers with sample data. Nothing is delivered a
 - One Sent organization key for the whole app, and one shared operator password.
 - One owner user per tenant, created by the operator. No invitation flow, no password reset by email, no two factor sign in.
 - Sessions cannot be revoked one by one. Sign out clears the cookie and is not server side revocation, and a copied cookie works until it expires after 12 hours or the password it is bound to changes.
-- With SQLite, run one instance. With Postgres the sign in limits, the readiness cache and the per tenant send lock are per process, so each instance counts on its own.
+- With SQLite, run one instance. With Postgres the hourly send limit is shared across instances, while the sign in limits and the readiness cache are still per process.
 - The operator sign in lock counts failures from all addresses, so a stranger can lock the operator out for five minutes ([security](docs/security.md#sign-in-limits-and-the-lockout-trade-off)).
 - A linked profile keeps its own registration, billing, sender and templates, which this app does not change, and deleting its tenant only unlinks it ([details](docs/tenants-and-profiles.md#creating-or-linking-a-profile)).
 - Text only, with no media, scheduled sends, or WhatsApp and RCS sending.

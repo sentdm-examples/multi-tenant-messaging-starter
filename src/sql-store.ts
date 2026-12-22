@@ -399,13 +399,29 @@ export class SqlStore implements Store {
     });
   }
 
-  async createMessage(input: NewMessage, now: Date) {
-    const at = now.toISOString();
-    await this.backend.run(
+  private async insertMessage(db: Db, input: NewMessage, at: string) {
+    await db.run(
       "INSERT INTO messages (id, tenant_id, contact_id, phone, body, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
       [input.id, input.tenantId, input.contactId, input.phone, input.body, at, at],
     );
-    return toMessage((await this.backend.query<MessageDb>('SELECT * FROM messages WHERE id = ?', [input.id]))[0] as MessageDb);
+    return toMessage((await db.query<MessageDb>('SELECT * FROM messages WHERE id = ?', [input.id]))[0] as MessageDb);
+  }
+
+  async createMessage(input: NewMessage, now: Date) {
+    return this.insertMessage(this.backend, input, now.toISOString());
+  }
+
+  async reserveMessages(tenantId: string, sinceIso: string, limit: number, inputs: NewMessage[], now: Date) {
+    return this.backend.transaction(async (tx) => {
+      await tx.lock(tenantId);
+      const [row] = await tx.query<{ n: number | string }>('SELECT COUNT(*) AS n FROM messages WHERE tenant_id = ? AND created_at >= ?', [tenantId, sinceIso]);
+      const used = Number(row?.n ?? 0);
+      if (used + inputs.length > limit) return { used };
+      const at = now.toISOString();
+      const rows: MessageRow[] = [];
+      for (const input of inputs) rows.push(await this.insertMessage(tx, input, at));
+      return { rows };
+    });
   }
 
   async getMessage(tenantId: string, id: string) {

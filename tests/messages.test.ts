@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { ApiError } from '../src/errors';
+import { createMessages } from '../src/messages';
 import { connectionError, createHarness, HOUR, sentError } from './helpers';
 
 const PHONE = '+15550100111';
@@ -259,6 +261,33 @@ describe('rate limit', () => {
       tenant.call('POST', '/api/tenant/messages', body('+15550100113', '+15550100114')),
     ]);
     assert.deepEqual(results.map((r) => r.status).sort(), [202, 429]);
+    assert.equal((await h.store.listMessages(tenant.id, { limit: 10 })).length, 2);
+  });
+
+  test('two message services on one store cannot both pass the check', async () => {
+    const h = await createHarness({ env: { SENDS_PER_HOUR_PER_TENANT: '3' } });
+    const tenant = await h.tenant();
+    const row = await h.store.getTenant(tenant.id);
+    assert.ok(row);
+    const service = (prefix: string) => {
+      let n = 0;
+      return createMessages({
+        store: h.store,
+        sent: h.sent,
+        templates: { find: async () => undefined },
+        config: h.config,
+        now: h.clock.now,
+        random: () => `${prefix}${++n}`,
+      });
+    };
+    const body = (a: string, b: string) => ({ phones: [a, b], text: 'Hello' });
+    const results = await Promise.allSettled([
+      service('a').send(row, body('+15550100111', '+15550100112')),
+      service('b').send(row, body('+15550100113', '+15550100114')),
+    ]);
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    const rejected = results.find((result) => result.status === 'rejected');
+    assert.ok(rejected?.status === 'rejected' && rejected.reason instanceof ApiError && rejected.reason.status === 429);
     assert.equal((await h.store.listMessages(tenant.id, { limit: 10 })).length, 2);
   });
 });

@@ -125,6 +125,9 @@ export interface Store {
 
   // Messages, always scoped by tenant.
   createMessage(input: NewMessage, now: Date): Promise<MessageRow>;
+  // Counts the messages in the window and inserts all of them in one transaction, serialized per tenant.
+  // Returns the new rows when they all fit under the limit, otherwise the count already in the window.
+  reserveMessages(tenantId: string, sinceIso: string, limit: number, inputs: NewMessage[], now: Date): Promise<{ rows: MessageRow[] } | { used: number }>;
   getMessage(tenantId: string, id: string): Promise<MessageRow | undefined>;
   // Saves the Sent message id, then applies any status that arrived before the id was known.
   // A body replaces the stored text, which a template send does with the text Sent rendered.
