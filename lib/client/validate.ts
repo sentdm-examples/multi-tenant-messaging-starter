@@ -24,6 +24,14 @@ export function validateTenant(fields: TenantFields): Errors<keyof TenantFields>
   return errors;
 }
 
+export const CONTACT_NAME_MAX = 60;
+
+export function validateContactName(value: string): string | null {
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (name.length === 0 || name.length > CONTACT_NAME_MAX) return `Enter a name of up to ${CONTACT_NAME_MAX} characters.`;
+  return null;
+}
+
 export const MIN_PASSWORD = 10;
 
 export const validNewPassword = (value: string): string | null => (value.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters.` : null);

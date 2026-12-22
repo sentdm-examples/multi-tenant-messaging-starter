@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { ContactView, PublicConfig, TenantMe, UnlinkedProfiles } from '../lib/client/types';
+import { CONTACT_NAME_MAX } from '../lib/client/validate';
 import type { Config } from './config';
 import { ApiError, errorMessage } from './errors';
 import { clientAddress, HttpError, json, readJson, requestOrigin, sameOrigin, UNKNOWN_ADDRESS } from './http';
@@ -19,7 +20,7 @@ const LOGIN_FAILURES = 5;
 const LOGIN_WINDOW_MS = 5 * 60_000;
 const MIN_NEW_PASSWORD = 10;
 const MAX_PASSWORD = 200;
-const CONTACT_NAME = { min: 1, max: 60 };
+const CONTACT_NAME = { min: 1, max: CONTACT_NAME_MAX };
 
 const SIGN_IN_FAILED = 'The email or password is not correct.';
 const OPERATOR_SIGN_IN_FAILED = 'The password is not correct.';
