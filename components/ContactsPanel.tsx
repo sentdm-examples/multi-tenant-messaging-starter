@@ -6,6 +6,7 @@ import { EMPTY_STATES, focusFirstInvalid } from '@/lib/client/guide';
 import { useAction } from '@/lib/client/hooks';
 import { E164, formatPhone, normalizePhone } from '@/lib/client/phone';
 import type { ContactView } from '@/lib/client/types';
+import { CONTACT_NAME_MAX, validateContactName } from '@/lib/client/validate';
 import { EmptyStep, ErrorNote } from './Feedback';
 import { RollButton } from './Roll';
 import { TextField } from './TextField';
@@ -30,7 +31,8 @@ export function ContactsPanel({ contacts, defaultCountryCode, onChanged }: Props
     event.preventDefault();
     const form = event.currentTarget;
     const found: { name?: string; phone?: string } = {};
-    if (name.trim() === '' || name.trim().length > 80) found.name = 'Enter a name of up to 80 characters.';
+    const nameProblem = validateContactName(name);
+    if (nameProblem) found.name = nameProblem;
     if (!E164.test(normalized)) found.phone = `Enter a full phone number. Numbers without a + start with ${defaultCountryCode}.`;
     setErrors(found);
     if (found.name || found.phone) return focusFirstInvalid(form);
@@ -53,7 +55,7 @@ export function ContactsPanel({ contacts, defaultCountryCode, onChanged }: Props
     <div className="stack">
       <h2 id="contacts-title">Contacts</h2>
       <form className="form wide" noValidate onSubmit={submit} aria-label="Add a contact" aria-busy={add.pending}>
-        <TextField label="Name" value={name} onChange={setName} error={errors.name} autoComplete="off" maxLength={80} />
+        <TextField label="Name" value={name} onChange={setName} error={errors.name} autoComplete="off" maxLength={CONTACT_NAME_MAX} />
         <TextField
           label="Phone number"
           type="tel"
