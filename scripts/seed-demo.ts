@@ -297,7 +297,7 @@ export async function seedDemo(store: Store, options: SeedOptions = {}): Promise
     );
     await store.nextCreateAttempt(p.id);
     await store.setTenantProfile(p.id, p.profileId, new Date(createdAt.getTime() + MINUTE));
-    await store.setTenantStatus(p.id, p.status, p.failureReason, now);
+    await store.setTenantStatus(p.id, p.status, p.failureReason, now, null);
 
     for (const contact of p.contacts) {
       await store.createContact({ id: contact.id, tenantId: p.id, name: contact.name, phone: contact.phone }, new Date(contact.createdAt));
