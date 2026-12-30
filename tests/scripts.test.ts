@@ -15,6 +15,7 @@ import { computeReadiness } from '../src/readiness';
 import { createSent } from '../src/sent';
 import { verifyWebhook } from '../src/signature';
 import type { MessageRow, Store, TenantRow } from '../src/store';
+import { fakeWhsec } from './fake-secret';
 import { type Body, baseEnv, ORG_KEY, START, WEBHOOK_SECRET } from './helpers';
 import { openTestStore } from './store-open';
 
@@ -120,7 +121,7 @@ describe('webhook signing', () => {
   });
 
   test('another secret fails the verification', () => {
-    assert.equal(verifyWebhook(Buffer.from(body), signHeaders(WEBHOOK_SECRET, body), 'whsec_b3RoZXItc2VjcmV0'), false);
+    assert.equal(verifyWebhook(Buffer.from(body), signHeaders(WEBHOOK_SECRET, body), fakeWhsec('other-secret')), false);
   });
 
   test('an old timestamp fails the verification', () => {
