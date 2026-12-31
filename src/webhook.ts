@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { MessageStatus } from '../lib/client/types';
 import type { Config } from './config';
 import { errorMessage, SENDER_FAILURE_CODES } from './errors';
@@ -13,7 +14,8 @@ const PRUNE_EVERY_MS = 60 * 60_000;
 
 // Sent signs with the v2 `webhook-*` headers or the v1 `x-webhook-*` headers. The two sets are never mixed.
 // v2: `webhook-id` is the signed id and the unique event id. v1: `x-webhook-id` is the constant subscription id
-// that is signed, and `x-webhook-event-id` is the unique event id used to deduplicate.
+// that is signed, and `x-webhook-event-id` is the unique event id — but it is not signed, so the handler
+// deduplicates v1 requests by a hash of the signed content instead (see below).
 export function webhookHeaders(req: Request) {
   const get = (name: string) => req.headers.get(name) ?? '';
   if (req.headers.has('webhook-id')) {
@@ -105,7 +107,12 @@ export function createWebhook(deps: WebhookDeps): (req: Request) => Promise<Resp
     }
     const { signedId, eventId, timestamp, signature } = webhookHeaders(req);
     const verified = verifyWebhook(Buffer.from(raw, 'utf8'), { id: signedId, timestamp, signature }, config.webhookSecret, now() / 1000);
-    if (!verified || !eventId) return json({ error: 'Invalid webhook signature' }, 401);
+    if (!verified) return json({ error: 'Invalid webhook signature' }, 401);
+
+    // The v1 `x-webhook-event-id` header is not signed, so a captured request could be replayed with fresh
+    // event ids and pass as new. The signature covers id, timestamp and body — hash that content instead,
+    // so a replay deduplicates whatever its event id says, while a genuine event with another body goes through.
+    const dedupeKey = req.headers.has('webhook-id') ? eventId : createHash('sha256').update(`${signedId}.${timestamp}.${raw}`).digest('hex');
 
     let event: { field?: unknown; event?: unknown; payload?: MessagePayload | null };
     try {
@@ -116,15 +123,15 @@ export function createWebhook(deps: WebhookDeps): (req: Request) => Promise<Resp
       return json({ error: 'The webhook body is not valid JSON.' }, 400);
     }
 
-    if (!(await store.claimEvent(eventId, new Date(now())))) return json({ received: true, duplicate: true });
+    if (!(await store.claimEvent(dedupeKey, new Date(now())))) return json({ received: true, duplicate: true });
 
     try {
-      const response = await process(raw, eventId, event);
+      const response = await process(raw, dedupeKey, event);
       await pruneOccasionally();
       return response;
     } catch (err) {
-      await store.releaseEvent(eventId).catch((releaseErr) => console.error(`Could not release event ${eventId}: ${errorMessage(releaseErr)}`));
-      console.error(`Webhook ${eventId} failed: ${errorMessage(err)}`);
+      await store.releaseEvent(dedupeKey).catch((releaseErr) => console.error(`Could not release event ${dedupeKey}: ${errorMessage(releaseErr)}`));
+      console.error(`Webhook ${dedupeKey} failed: ${errorMessage(err)}`);
       return json({ error: 'The event could not be processed. It can be delivered again.' }, 500);
     }
   };
