@@ -118,7 +118,7 @@ describe(`the profile_origin column (${POSTGRES_URL ? 'postgres' : 'sqlite'})`, 
   test('a status update, a profile update and an attempt count leave the origin alone', async () => {
     const input = tenantInput({ profileId: 'prof-existing-5', profileOrigin: 'linked' });
     await store.createTenant(input, at(0));
-    await store.setTenantStatus(input.id, 'needs_attention', 'Waiting for Sent', at(1));
+    await store.setTenantStatus(input.id, 'needs_attention', 'Waiting for Sent', at(1), null);
     await store.setTenantProfile(input.id, 'prof-existing-5', at(2));
     await store.nextCreateAttempt(input.id);
     assert.equal((await store.getTenant(input.id))?.profileOrigin, 'linked');

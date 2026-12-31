@@ -105,7 +105,7 @@ describe(`the us_number column (${POSTGRES_URL ? 'postgres' : 'sqlite'})`, () =>
   test('a status update and a profile update leave the value alone', async () => {
     const input = tenantInput({ usNumber: true });
     await store.createTenant(input, at(0));
-    await store.setTenantStatus(input.id, 'needs_attention', 'Waiting for Sent', at(1));
+    await store.setTenantStatus(input.id, 'needs_attention', 'Waiting for Sent', at(1), null);
     await store.setTenantProfile(input.id, 'prof-keep', at(2));
     await store.nextCreateAttempt(input.id);
     assert.equal((await store.getTenant(input.id))?.usNumber, true);
@@ -129,6 +129,7 @@ describe('the schema text', () => {
     assert.deepEqual(postgresUpgrades(), [
       'ALTER TABLE tenants ADD COLUMN IF NOT EXISTS us_number INTEGER NOT NULL DEFAULT 0',
       "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS profile_origin TEXT NOT NULL DEFAULT 'created'",
+      'ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ready_since TEXT',
     ]);
   });
 });
